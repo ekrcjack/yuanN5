@@ -342,20 +342,26 @@ function playDeckAll(){
   const wasPlaying = btn.classList.contains("playing");
   stopDeckPlay();
   if(wasPlaying) return;              // 再按一次 = 停止
-  const texts = DECK[deckKey].cards.map(c => c.kana || c.jp).filter(Boolean);
-  if(!texts.length) return;
+  // 依目前牌組的顯示順序播放，卡片跟著換到正在唸的那一張
+  const cards = DECK[deckKey].cards;
+  const seq = [];
+  for(let p = 0; p < order.length; p++){ const c = cards[order[p]]; if(c.kana || c.jp) seq.push(p); }
+  if(!seq.length) return;
   const myRun = deckRunId;
   btn.classList.add("playing");
   let i = 0;
   (function next(){
     if(myRun !== deckRunId) return;   // 已被其他播放/切換取消
-    if(i >= texts.length){ btn.classList.remove("playing"); return; }
-    const u = new SpeechSynthesisUtterance(texts[i++]);
+    if(i >= seq.length){ btn.classList.remove("playing"); render(true); return; }
+    const p = seq[i++];
+    if(pos !== p || els.card.classList.contains("flipped")){ pos = p; render(true); }
+    const c = cards[order[p]];
+    const u = new SpeechSynthesisUtterance(c.kana || c.jp);
     u.lang = "ja-JP"; u.rate = 0.9;
     if(!jaVoice) pickVoice();
     if(jaVoice) u.voice = jaVoice;
     u.onend = next;
-    u.onerror = ()=>{ if(myRun===deckRunId) btn.classList.remove("playing"); };
+    u.onerror = ()=>{ if(myRun===deckRunId){ btn.classList.remove("playing"); render(true); } };
     window.speechSynthesis.speak(u);
   })();
 }
@@ -382,15 +388,15 @@ function setDeck(key, {shuffle=false}={}){
   render();
 }
 
-function render(){
-  stopDeckPlay();
+function render(keepPlay){
+  if(!keepPlay) stopDeckPlay();
   const d = DECK[deckKey];
   const c = d.cards[order[pos]];
   curCard = c;
   els.card.classList.remove("flipped");
-  // 只在每個類型的第一張卡片右上角顯示「播放整組」按鈕
-  const first = pos === 0 && ('speechSynthesis' in window);
+  // 只在每個類型的第一張卡片右上角顯示「播放整組」按鈕（播放中每一張都顯示，方便中途停止）
   const pd = $("playDeck");
+  const first = (pos === 0 || (pd && pd.classList.contains("playing"))) && ('speechSynthesis' in window);
   if(pd) pd.style.display = first ? "inline-flex" : "none";
   els.cornerF.style.visibility = first ? "hidden" : "visible";
   // small delay so the flip-back isn't visible while text swaps
