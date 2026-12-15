@@ -163,6 +163,11 @@
   .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
   .btn.nav{flex:1;justify-content:center;}
   .btn.round{padding:12px 14px;}
+  #hidN{font-size:13px;margin-left:4px;}
+  #hidN:empty{display:none;}
+  #reset.off{opacity:.4;}
+  .alldone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;min-height:260px;color:var(--ink);font-weight:600;}
+  .alldone[hidden]{display:none;}
   svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
 
   .footbar{width:100%;max-width:640px;margin-top:12px;display:flex;justify-content:center;}
@@ -232,6 +237,7 @@
   <div class="bar"><i id="prog"></i></div>
 
   <div class="stage">
+    <div class="alldone" id="allDone" hidden><p>這一組的卡都已標記為不再出現</p><button class="btn" id="reset2">重設，全部重新出現</button></div>
     <div class="card" id="card" tabindex="0" role="button" aria-label="單字卡，點擊翻面">
       <div class="face front">
         <span class="corner" id="cornerF"></span>
@@ -266,10 +272,10 @@
   </div>
 
   <div class="controls">
-    <button class="btn round" id="prev" aria-label="上一張"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <button class="btn round" id="hide" aria-label="這張不用再出現" title="這張不用再出現"><svg viewBox="0 0 24 24" style="stroke:#c0392b"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></svg></button>
     <button class="btn nav" id="flip"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>翻面</button>
     <button class="btn round" id="shuffle" aria-label="洗牌"><svg viewBox="0 0 24 24"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="M4 4l5 5"/></svg></button>
-    <button class="btn round" id="next" aria-label="下一張"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
+    <button class="btn round" id="reset" aria-label="重設，全部重新出現" title="重設，全部重新出現"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span id="hidN"></span></button>
   </div>
 
   <div class="footbar">
@@ -366,8 +372,30 @@ function playDeckAll(){
   })();
 }
 
+/* ✕ 不再出現的卡（存在 localStorage） */
+const HIDE_KEY = "yuann5_hidden_v1";
+let hidden = new Set();
+try{ hidden = new Set(JSON.parse(localStorage.getItem(HIDE_KEY) || "[]")); }catch(e){}
+function saveHidden(){ try{ localStorage.setItem(HIDE_KEY, JSON.stringify([...hidden])); }catch(e){} }
+function hid(key, i){ return key + "|" + DECK[key].cards[i].jp; }
+function hideCurrent(){
+  if(!order.length) return;
+  hidden.add(hid(deckKey, order[pos]));
+  order.splice(pos, 1);
+  if(pos >= order.length) pos = 0;
+  saveHidden();
+  render();
+}
+function resetHidden(){
+  if(!hidden.size) return;
+  if(!confirm("已標記不再出現的 " + hidden.size + " 張卡（所有分類）會全部恢復，確定重設？")) return;
+  hidden.clear();
+  saveHidden();
+  setDeck(deckKey);
+}
+
 function buildOrder(n, shuffle){
-  order = [...Array(n).keys()];
+  order = [...Array(n).keys()].filter(i => !hidden.has(hid(deckKey, i)));
   if(shuffle){
     for(let i=order.length-1;i>0;i--){
       const j=Math.floor(Math.random()*(i+1));
@@ -391,6 +419,16 @@ function setDeck(key, {shuffle=false}={}){
 function render(keepPlay){
   if(!keepPlay) stopDeckPlay();
   const d = DECK[deckKey];
+  $("hidN").textContent = hidden.size ? hidden.size : "";
+  $("reset").classList.toggle("off", !hidden.size);
+  const empty = !order.length;
+  $("allDone").hidden = !empty;
+  els.card.style.display = empty ? "none" : "";
+  if(empty){
+    curCard = null;
+    els.cur.textContent = 0; els.total.textContent = 0; els.prog.style.width = "0%";
+    return;
+  }
   const c = d.cards[order[pos]];
   curCard = c;
   els.card.classList.remove("flipped");
@@ -426,13 +464,14 @@ function render(keepPlay){
     }
   });
   els.cur.textContent = pos+1;
-  els.total.textContent = d.cards.length;
-  els.prog.style.width = ((pos+1)/d.cards.length*100)+"%";
+  els.total.textContent = order.length;
+  els.prog.style.width = ((pos+1)/order.length*100)+"%";
 }
 
 function flip(){ els.card.classList.toggle("flipped"); }
 function go(step){
-  const n = DECK[deckKey].cards.length;
+  const n = order.length;
+  if(!n) return;
   pos = (pos + step + n) % n;
   render();
 }
@@ -462,8 +501,9 @@ $("playDeck").addEventListener("click", e=>{ e.stopPropagation(); playDeckAll();
 $("speak").addEventListener("click", e=>{ e.stopPropagation(); speakWord(); });
 $("speakEx").addEventListener("click", e=>{ e.stopPropagation(); speakEx(); });
 $("flip").addEventListener("click", flip);
-$("prev").addEventListener("click", ()=>go(-1));
-$("next").addEventListener("click", ()=>go(1));
+$("hide").addEventListener("click", hideCurrent);
+$("reset").addEventListener("click", resetHidden);
+$("reset2").addEventListener("click", resetHidden);
 $("shuffle").addEventListener("click", ()=>setDeck(deckKey,{shuffle:true}));
 $("romajiToggle").addEventListener("change", e=>
   document.body.classList.toggle("hide-romaji", !e.target.checked));
